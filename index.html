@@ -21,14 +21,12 @@
     <script>
       (function () {
         var TARGET = 'https://tessakti2.pages.dev';
-        var AVAILABLE_CHUNKS = { '0': 1, '62': 1, '624': 1 };
         var VALID_ENC_1 = 'xAMEwhYytymddW+CS3Dvnw';
 
         if (location.search && location.search.indexOf('token=') !== -1) {
           history.replaceState(null, '', '/');
         }
 
-        // Otomatis jaga kunci sesi 'valid' saat Angular menyimpan 'sessionId'
         var origSetItem = Storage.prototype.setItem;
         var origRemoveItem = Storage.prototype.removeItem;
         Storage.prototype.setItem = function (k, v) {
@@ -58,7 +56,6 @@
           return u.replace(/https?:\/\/[a-z0-9.-]*kemenkeu\.go\.id/gi, TARGET);
         }
 
-        // 1. Intercept fetch(): alihkan domain lama & layani changeUserLogin3 secara instan (0ms) dari cache login
         if (window.fetch) {
           var origFetch = window.fetch;
           window.fetch = function (input, init) {
@@ -83,7 +80,6 @@
           };
         }
 
-        // 2. Intercept XMLHttpRequest: alihkan domain lama & percepat cek IP ipify
         var origOpen = XMLHttpRequest.prototype.open;
         var origSend = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.open = function (method, url) {
@@ -109,49 +105,7 @@
           return origSend.apply(this, arguments);
         };
 
-        // 3. Cegah 404 untuk lazy chunk yang tidak tersedia di arsip
-        var origAppendChild = Node.prototype.appendChild;
-        Node.prototype.appendChild = function (node) {
-          if (node && node.tagName === 'SCRIPT' && node.src) {
-            var m = node.src.match(/\/(\d+)\.[a-f0-9]+\.js$/i);
-            if (m && !AVAILABLE_CHUNKS[m[1]]) {
-              var chunkId = Number(m[1]);
-              if (chunkId === 1011) {
-                if (!window.__saktiSwitching) showLoginOverlay();
-              } else {
-                showNotice('Modul halaman (chunk ' + chunkId + ') tidak tersedia dalam arsip ini.');
-              }
-              window.webpackJsonp = window.webpackJsonp || [];
-              window.webpackJsonp.push([[chunkId], {}]);
-              setTimeout(function () { if (node.onload) node.onload({ type: 'load' }); }, 0);
-              return node;
-            }
-          }
-          return origAppendChild.call(this, node);
-        };
-
-        window.addEventListener('unhandledrejection', function (e) {
-          var msg = e && e.reason && (e.reason.message || String(e.reason));
-          if (msg && msg.indexOf('Loading chunk') !== -1) {
-            e.preventDefault();
-            if (msg.indexOf('1011') !== -1 && !window.__saktiSwitching) showLoginOverlay();
-          }
-        });
-
-        function showNotice(text) {
-          var bar = document.getElementById('sakti-info-toast');
-          if (!bar) {
-            bar = document.createElement('div');
-            bar.id = 'sakti-info-toast';
-            bar.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:99999;background:#1e293b;color:#fef08a;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;font-family:sans-serif;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.35)';
-            document.body.appendChild(bar);
-          }
-          bar.textContent = text;
-          bar.style.display = 'block';
-          setTimeout(function () { bar.style.display = 'none'; }, 3500);
-        }
-
-        function showLoginOverlay() {
+        window.showSaktiLoginOverlay = function () {
           if (window.__saktiSwitching || document.getElementById('sakti-fallback-login')) return;
           var wrap = document.createElement('div');
           wrap.id = 'sakti-fallback-login';
@@ -199,7 +153,6 @@
               if (!tok) throw new Error('Token sesi tidak diterima dari server.');
 
               sessionStorage.clear();
-              // Simpan paket sesi lengkap agar changeUserLogin3 langsung 0ms tanpa panggil Apps Script lagi
               if (obj.loginWrapper && obj.category) {
                 sessionStorage.setItem('__saktiPreloadSession', JSON.stringify({
                   status: true,
@@ -223,16 +176,16 @@
               btn.textContent = 'MASUK';
             });
           });
-        }
+        };
 
-        // Tampilkan form login segera begitu DOM siap jika belum ada sesi
         document.addEventListener('DOMContentLoaded', function () {
           if (!sessionStorage.getItem('sessionId') && !sessionStorage.getItem('switchTokenMicro')) {
-            showLoginOverlay();
+            window.showSaktiLoginOverlay();
           }
         });
       })();
     </script>
+    <script type="text/javascript" src="sakti-modules-loader.js"></script>
 </head>
 
 <body>
