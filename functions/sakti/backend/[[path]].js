@@ -1,7 +1,8 @@
 const GAS_URL = 'https://script.google.com/macros/s/AKfycby1E8gHOtiNL6VZWmN4GUiZG_rX9Eail7KeswbmgsFIIVrwb8izbxvJwJo8g8kaqVC2/exec';
 
 const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': 'https://tessakti2.pages.dev',
+  'Access-Control-Allow-Credentials': 'true',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With'
 };
