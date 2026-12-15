@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" translate="no">
+<html lang="id" translate="no">
 
 <head>
     <meta charset="utf-8">
@@ -11,7 +11,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="image/x-icon" href="favicon.ico">
 
-    <!-- Layout CSS -->
     <link id="theme-css" rel="stylesheet" type="text/css" href="assets/css/sakti-light.css">
     <link id="layout-css" rel="stylesheet" type="text/css" href="assets/css/sakti-layout.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
@@ -21,23 +20,14 @@
     <script>
       (function () {
         var TARGET = 'https://tessakti2.pages.dev';
-        var logs = [];
+        var AVAILABLE_CHUNKS = { '0': 1, '62': 1, '624': 1 };
 
         function rewriteUrl(u) {
           if (typeof u !== 'string') return u;
           return u.replace(/https?:\/\/[a-z0-9.-]*kemenkeu\.go\.id/gi, TARGET);
         }
 
-        function pushLog(msg) {
-          logs.push(msg);
-          var box = document.getElementById('boot-debug-box');
-          if (box) {
-            box.style.display = 'block';
-            box.textContent = 'Diagnosa Boot Angular:\n\n' + logs.join('\n');
-          }
-        }
-
-        // 1. Intercept fetch() sebelum Zone.js / Angular berjalan
+        // 1. Alihkan semua fetch() ke domain Cloudflare Pages
         if (window.fetch) {
           var origFetch = window.fetch;
           window.fetch = function (input, init) {
@@ -47,59 +37,140 @@
               var nextUrl = rewriteUrl(input.url);
               if (nextUrl !== input.url) input = new Request(nextUrl, input);
             }
-            return origFetch.call(this, input, init).then(function (res) {
-              if (!res.ok) pushLog('[HTTP ' + res.status + '] ' + res.url);
-              return res;
-            }).catch(function (err) {
-              pushLog('[FETCH ERR] ' + (err && err.message ? err.message : err));
-              throw err;
-            });
+            return origFetch.call(this, input, init);
           };
         }
 
-        // 2. Intercept XMLHttpRequest (dipakai Angular HttpClient)
+        // 2. Alihkan semua XMLHttpRequest (Angular HttpClient) ke domain Cloudflare Pages
         var origOpen = XMLHttpRequest.prototype.open;
         XMLHttpRequest.prototype.open = function (method, url) {
-          var fixedUrl = rewriteUrl(url);
-          this._reqUrl = fixedUrl;
-          this.addEventListener('load', function () {
-            if (this.status >= 400) pushLog('[XHR ' + this.status + '] ' + this._reqUrl);
-          });
-          this.addEventListener('error', function () {
-            pushLog('[XHR ERR] ' + this._reqUrl);
-          });
           var args = Array.prototype.slice.call(arguments);
-          args[1] = fixedUrl;
+          args[1] = rewriteUrl(url);
           return origOpen.apply(this, args);
         };
 
-        // 3. Tangkap error JS & Promise yang menghentikan layar awal
-        window.addEventListener('error', function (e) {
-          if (e && e.message) pushLog('[JS ERROR] ' + e.message);
-        });
+        // 3. Cegah error 404 untuk lazy chunk Angular yang tidak ada di arsip
+        var origAppend = Element.prototype.appendChild;
+        Element.prototype.appendChild = function (node) {
+          if (node && node.tagName === 'SCRIPT' && node.src) {
+            var m = node.src.match(/\/(\d+)\.[a-f0-9]+\.js$/i);
+            if (m && !AVAILABLE_CHUNKS[m[1]]) {
+              var chunkId = Number(m[1]);
+              if (chunkId === 1011 || location.pathname.indexOf('/auth') === 0) {
+                showLoginOverlay();
+              } else {
+                showNotice('Modul halaman (chunk ' + chunkId + ') tidak tersedia dalam arsip unduhan ini.');
+              }
+              window.webpackJsonp = window.webpackJsonp || [];
+              window.webpackJsonp.push([[chunkId], {}]);
+              setTimeout(function () { if (node.onload) node.onload({ type: 'load' }); }, 10);
+              return node;
+            }
+          }
+          return origAppend.call(this, node);
+        };
+
         window.addEventListener('unhandledrejection', function (e) {
-          var r = e && e.reason;
-          var txt = r && r.message ? r.message : (typeof r === 'string' ? r : JSON.stringify(r || 'Unknown rejection'));
-          pushLog('[PROMISE ERR] ' + txt);
+          var msg = e && e.reason && (e.reason.message || String(e.reason));
+          if (msg && msg.indexOf('Loading chunk') !== -1) {
+            e.preventDefault();
+            if (msg.indexOf('1011') !== -1) showLoginOverlay();
+          }
         });
 
+        function showNotice(text) {
+          var bar = document.getElementById('sakti-info-toast');
+          if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'sakti-info-toast';
+            bar.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:99999;background:#1e293b;color:#fef08a;border:1px solid #f59e0b;padding:10px 14px;border-radius:8px;font-family:sans-serif;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.35)';
+            document.body.appendChild(bar);
+          }
+          bar.textContent = text;
+          bar.style.display = 'block';
+          setTimeout(function () { bar.style.display = 'none'; }, 4500);
+        }
+
+        function showLoginOverlay() {
+          if (document.getElementById('sakti-fallback-login')) return;
+          var wrap = document.createElement('div');
+          wrap.id = 'sakti-fallback-login';
+          wrap.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0b2559 0%,#164194 55%,#0f172a 100%);font-family:sans-serif;padding:16px';
+          wrap.innerHTML =
+            '<div style="background:#ffffff;border-radius:14px;width:100%;max-width:390px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.45)">' +
+              '<div style="text-align:center;margin-bottom:18px">' +
+                '<img src="assets/img/sakti_krisna_logo.png" alt="Logo" style="height:54px;margin-bottom:8px" onerror="this.style.display=\'none\'">' +
+                '<div style="font-size:20px;font-weight:800;color:#0b2559;letter-spacing:.5px">LOGIN APLIKASI</div>' +
+                '<div style="font-size:12px;color:#64748b;margin-top:2px">Terhubung ke Database Google Sheets</div>' +
+              '</div>' +
+              '<form id="saktiFallbackForm">' +
+                '<label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Username / NIK</label>' +
+                '<input id="fbUser" type="text" value="operator" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:14px">' +
+                '<label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Password</label>' +
+                '<input id="fbPass" type="password" value="123456" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:14px;font-size:14px">' +
+                '<div id="fbErr" style="display:none;background:#fee2e2;color:#b91c1c;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:12px"></div>' +
+                '<button id="fbBtn" type="submit" style="width:100%;padding:11px;border:none;border-radius:8px;background:#164194;color:#fff;font-weight:700;font-size:14px;cursor:pointer">MASUK</button>' +
+              '</form>' +
+              '<div style="margin-top:12px;font-size:11px;color:#64748b;text-align:center">Akun uji coba: <b>operator</b> / <b>123456</b></div>' +
+            '</div>';
+          document.body.appendChild(wrap);
+
+          document.getElementById('saktiFallbackForm').addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            var btn = document.getElementById('fbBtn');
+            var err = document.getElementById('fbErr');
+            err.style.display = 'none';
+            btn.disabled = true;
+            btn.textContent = 'Memeriksa akun...';
+
+            fetch('/sakti/backend/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                username: document.getElementById('fbUser').value.trim(),
+                password: document.getElementById('fbPass').value.trim()
+              })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+              if (!res || !res.status) {
+                throw new Error((res && res.message) || 'Username atau password salah.');
+              }
+              var obj = res.object || res;
+              var tok = obj.token || obj.access_token || 'sakti-session';
+              sessionStorage.setItem('sessionId', tok);
+              sessionStorage.setItem('token', tok);
+              sessionStorage.setItem('access_token', tok);
+              sessionStorage.setItem('currentUser', JSON.stringify(obj.user || obj));
+              localStorage.setItem('token', tok);
+              localStorage.setItem('access_token', tok);
+              localStorage.setItem('currentUser', JSON.stringify(obj.user || obj));
+              location.href = '/';
+            })
+            .catch(function (e) {
+              err.textContent = e.message || 'Gagal terhubung ke server.';
+              err.style.display = 'block';
+              btn.disabled = false;
+              btn.textContent = 'MASUK';
+            });
+          });
+        }
+
+        // Jika layar masih kosong setelah 2.5 detik (misalnya tertahan di /auth), tampilkan form login
         setTimeout(function () {
           var root = document.querySelector('app-root');
-          if (root && root.querySelector('.splash-screen') && logs.length === 0) {
-            pushLog('Aplikasi masih tertahan di splash-screen setelah 6 detik. Tekan F12 -> Console/Network untuk detail.');
+          if (!root || root.innerText.trim() === '' || location.pathname.indexOf('/auth') === 0) {
+            showLoginOverlay();
           }
-        }, 6000);
+        }, 2500);
       })();
     </script>
 </head>
 
 <body>
     <app-root>
-        <div class="splash-screen" style="display:flex;align-items:center;justify-content:center;min-height:100vh;background:#0f172a;color:#f8fafc;font-family:sans-serif;padding:16px">
-            <div style="text-align:center">
-                <div style="font-weight:700;font-size:16px;margin-bottom:8px">Memuat Aplikasi...</div>
-                <pre id="boot-debug-box" style="display:none;text-align:left;background:#1e293b;color:#fca5a5;border:1px solid #ef4444;border-radius:8px;padding:12px;max-width:92vw;overflow:auto;font-size:12px;white-space:pre-wrap"></pre>
-            </div>
+        <div class="splash-screen">
+            <div class="splash-loader"></div>
         </div>
     </app-root>
     <script type="text/javascript" src="runtime.72528c26d7b2047053bf.js"></script>
