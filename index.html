@@ -16,18 +16,93 @@
     <link id="layout-css" rel="stylesheet" type="text/css" href="assets/css/sakti-layout.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/primeicons@6.0.1/primeicons.css">
-
     <link rel="stylesheet" href="styles.f0e1bf95ece67c5facc2.css">
+
+    <script>
+      (function () {
+        var TARGET = 'https://tessakti2.pages.dev';
+        var logs = [];
+
+        function rewriteUrl(u) {
+          if (typeof u !== 'string') return u;
+          return u.replace(/https?:\/\/[a-z0-9.-]*kemenkeu\.go\.id/gi, TARGET);
+        }
+
+        function pushLog(msg) {
+          logs.push(msg);
+          var box = document.getElementById('boot-debug-box');
+          if (box) {
+            box.style.display = 'block';
+            box.textContent = 'Diagnosa Boot Angular:\n\n' + logs.join('\n');
+          }
+        }
+
+        // 1. Intercept fetch() sebelum Zone.js / Angular berjalan
+        if (window.fetch) {
+          var origFetch = window.fetch;
+          window.fetch = function (input, init) {
+            if (typeof input === 'string') {
+              input = rewriteUrl(input);
+            } else if (input && input.url) {
+              var nextUrl = rewriteUrl(input.url);
+              if (nextUrl !== input.url) input = new Request(nextUrl, input);
+            }
+            return origFetch.call(this, input, init).then(function (res) {
+              if (!res.ok) pushLog('[HTTP ' + res.status + '] ' + res.url);
+              return res;
+            }).catch(function (err) {
+              pushLog('[FETCH ERR] ' + (err && err.message ? err.message : err));
+              throw err;
+            });
+          };
+        }
+
+        // 2. Intercept XMLHttpRequest (dipakai Angular HttpClient)
+        var origOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function (method, url) {
+          var fixedUrl = rewriteUrl(url);
+          this._reqUrl = fixedUrl;
+          this.addEventListener('load', function () {
+            if (this.status >= 400) pushLog('[XHR ' + this.status + '] ' + this._reqUrl);
+          });
+          this.addEventListener('error', function () {
+            pushLog('[XHR ERR] ' + this._reqUrl);
+          });
+          var args = Array.prototype.slice.call(arguments);
+          args[1] = fixedUrl;
+          return origOpen.apply(this, args);
+        };
+
+        // 3. Tangkap error JS & Promise yang menghentikan layar awal
+        window.addEventListener('error', function (e) {
+          if (e && e.message) pushLog('[JS ERROR] ' + e.message);
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e && e.reason;
+          var txt = r && r.message ? r.message : (typeof r === 'string' ? r : JSON.stringify(r || 'Unknown rejection'));
+          pushLog('[PROMISE ERR] ' + txt);
+        });
+
+        setTimeout(function () {
+          var root = document.querySelector('app-root');
+          if (root && root.querySelector('.splash-screen') && logs.length === 0) {
+            pushLog('Aplikasi masih tertahan di splash-screen setelah 6 detik. Tekan F12 -> Console/Network untuk detail.');
+          }
+        }, 6000);
+      })();
+    </script>
 </head>
 
 <body>
     <app-root>
-        <div class="splash-screen">
-            <div class="splash-loader" />
+        <div class="splash-screen" style="display:flex;align-items:center;justify-content:center;min-height:100vh;background:#0f172a;color:#f8fafc;font-family:sans-serif;padding:16px">
+            <div style="text-align:center">
+                <div style="font-weight:700;font-size:16px;margin-bottom:8px">Memuat Aplikasi...</div>
+                <pre id="boot-debug-box" style="display:none;text-align:left;background:#1e293b;color:#fca5a5;border:1px solid #ef4444;border-radius:8px;padding:12px;max-width:92vw;overflow:auto;font-size:12px;white-space:pre-wrap"></pre>
+            </div>
         </div>
     </app-root>
     <script type="text/javascript" src="runtime.72528c26d7b2047053bf.js"></script>
-    <script type="text/javascript" src="es2015-polyfills.2c61c33f734a767ea164.js" nomodule></script>
     <script type="text/javascript" src="polyfills.9e99eefd3a9c3e187dcc.js"></script>
     <script type="text/javascript" src="scripts.3ae5c3e1433de77cda55.js"></script>
     <script type="text/javascript" src="vendor.27bd6665b65fc70876a5.js"></script>
