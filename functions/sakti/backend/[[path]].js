@@ -18,7 +18,7 @@ function jsonResponse(data, status = 200) {
   });
 }
 
-// Endpoint yang wajib masuk ke Database Google Apps Script (Spreadsheet)
+// Endpoint yang wajib diteruskan ke Database Google Apps Script (Spreadsheet)
 function needsGasBackend(r) {
   return (
     r === 'login' ||
@@ -32,9 +32,8 @@ function needsGasBackend(r) {
   );
 }
 
-// Respon instan (<15ms) di Cloudflare Edge untuk endpoint sistem/dashboard
+// Respon cepat (<15ms) di Cloudflare Edge untuk referensi & endpoint tiap modul SAKTI
 function fastEdgeResponse(r, query, body) {
-  // PENTING: piloting WAJIB false agar tidak terjadi infinite redirect/reload loop
   if (r === 'login/checksatkerpilotingmicro') {
     return { status: true, message: null, object: { token: '', piloting: false } };
   }
@@ -55,9 +54,6 @@ function fastEdgeResponse(r, query, body) {
     }
     return { status: true, message: null, object: null };
   }
-  if (r === 'adm/master-referensi/findbykodegroup') {
-    return { status: true, message: null, object: [] };
-  }
   if (r === 'adm/tahun-anggaran/getall') {
     return { status: true, message: null, object: [{ id: '2026', tahun: '2026', aktif: true }] };
   }
@@ -67,18 +63,35 @@ function fastEdgeResponse(r, query, body) {
   if (r === 'adm/master-referensi/checkimplementasirenja') {
     return { status: true, message: null, object: true };
   }
+
+  // Endpoint tabel/paginasi standar seluruh modul SAKTI
+  if (r.includes('paginated') || r.includes('paging') || r.includes('findpage')) {
+    return { status: true, message: null, object: { content: [], totalElements: 0, totalPages: 0 } };
+  }
+
+  // Endpoint daftar / referensi / monitoring di semua modul SAKTI
   if (
-    r.endsWith('/gettodolist') ||
-    r.endsWith('/findalltosignbykpa') ||
-    r.endsWith('/findlistpejabatsorbykpa') ||
-    r.endsWith('/getlistjabatanterblokir') ||
-    r.endsWith('/findlistcandidatepejabatsor')
+    r.includes('find') ||
+    r.includes('getlist') ||
+    r.includes('getall') ||
+    r.includes('todolist') ||
+    r.includes('referensi') ||
+    r.includes('monitoring') ||
+    r.startsWith('anggaran/') ||
+    r.startsWith('komitmen/') ||
+    r.startsWith('pembayaran/') ||
+    r.startsWith('bendahara/') ||
+    r.startsWith('persediaan/') ||
+    r.startsWith('aset/') ||
+    r.startsWith('glp/') ||
+    r.startsWith('piutang/') ||
+    r.startsWith('report/') ||
+    r.startsWith('blu/') ||
+    r.startsWith('tkd/')
   ) {
     return { status: true, message: null, object: [] };
   }
-  if (r.endsWith('/findlistpejabatsorpaginated')) {
-    return { status: true, message: null, object: { content: [], totalElements: 0, totalPages: 0 } };
-  }
+
   return { status: true, message: null, object: null };
 }
 
@@ -116,12 +129,10 @@ export async function onRequest(context) {
     }
   }
 
-  // Jalur cepat: langsung balas di Cloudflare Edge tanpa menunggu Apps Script
   if (!needsGasBackend(normalized)) {
     return jsonResponse(fastEdgeResponse(normalized, query, bodyData), 200);
   }
 
-  // Jalur Database: teruskan ke Google Apps Script
   const payload = {
     method: request.method,
     route,
