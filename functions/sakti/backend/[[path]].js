@@ -7,6 +7,81 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, sakti_token_id'
 };
 
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      ...CORS_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }
+  });
+}
+
+// Endpoint yang wajib masuk ke Database Google Apps Script (Spreadsheet)
+function needsGasBackend(r) {
+  return (
+    r === 'login' ||
+    r === 'login/authenticate' ||
+    r === 'auth/login' ||
+    r === 'oauth/token' ||
+    r === 'login/changeuserlogin3' ||
+    r === 'login/changeuserlogin2' ||
+    r === 'acl-management/getuser' ||
+    r.startsWith('transaksi/')
+  );
+}
+
+// Respon instan (<15ms) di Cloudflare Edge untuk endpoint sistem/dashboard
+function fastEdgeResponse(r, query, body) {
+  // PENTING: piloting WAJIB false agar tidak terjadi infinite redirect/reload loop
+  if (r === 'login/checksatkerpilotingmicro') {
+    return { status: true, message: null, object: { token: '', piloting: false } };
+  }
+  if (r === 'adm/master-referensi/checkserverpelatihan') {
+    return { status: false, message: null, object: false };
+  }
+  if (r === 'adm/master-referensi/isloginnikimplemented') {
+    return { status: true, message: null, object: false };
+  }
+  if (r === 'adm/master-referensi/get') {
+    const id = String((query && query.id) || (body && body.id) || '').toUpperCase();
+    if (id === 'INTERVAL_NOTIFIKASI') {
+      return {
+        status: true,
+        message: null,
+        object: { id: 'INTERVAL_NOTIFIKASI', deskripsi: 'Interval Notifikasi', nilai: '30', kodeGroup: 'INTERVAL_NOTIFIKASI' }
+      };
+    }
+    return { status: true, message: null, object: null };
+  }
+  if (r === 'adm/master-referensi/findbykodegroup') {
+    return { status: true, message: null, object: [] };
+  }
+  if (r === 'adm/tahun-anggaran/getall') {
+    return { status: true, message: null, object: [{ id: '2026', tahun: '2026', aktif: true }] };
+  }
+  if (r === 'adm/master-referensi/getserverdate') {
+    return { status: true, message: null, object: new Date().toISOString() };
+  }
+  if (r === 'adm/master-referensi/checkimplementasirenja') {
+    return { status: true, message: null, object: true };
+  }
+  if (
+    r.endsWith('/gettodolist') ||
+    r.endsWith('/findalltosignbykpa') ||
+    r.endsWith('/findlistpejabatsorbykpa') ||
+    r.endsWith('/getlistjabatanterblokir') ||
+    r.endsWith('/findlistcandidatepejabatsor')
+  ) {
+    return { status: true, message: null, object: [] };
+  }
+  if (r.endsWith('/findlistpejabatsorpaginated')) {
+    return { status: true, message: null, object: { content: [], totalElements: 0, totalPages: 0 } };
+  }
+  return { status: true, message: null, object: null };
+}
+
 export async function onRequest(context) {
   const { request, params } = context;
 
@@ -17,6 +92,7 @@ export async function onRequest(context) {
   const url = new URL(request.url);
   const segments = Array.isArray(params.path) ? params.path : (params.path ? [params.path] : []);
   const route = segments.join('/');
+  const normalized = route.trim().replace(/^\/+|\/+$/g, '').replace(/\.(json|html)$/i, '').toLowerCase();
 
   const query = {};
   for (const [k, v] of url.searchParams.entries()) {
@@ -40,6 +116,12 @@ export async function onRequest(context) {
     }
   }
 
+  // Jalur cepat: langsung balas di Cloudflare Edge tanpa menunggu Apps Script
+  if (!needsGasBackend(normalized)) {
+    return jsonResponse(fastEdgeResponse(normalized, query, bodyData), 200);
+  }
+
+  // Jalur Database: teruskan ke Google Apps Script
   const payload = {
     method: request.method,
     route,
@@ -82,9 +164,6 @@ export async function onRequest(context) {
       }
     });
   } catch (err) {
-    return new Response(JSON.stringify({ status: false, message: 'Proxy error: ' + err.message, object: null }), {
-      status: 502,
-      headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' }
-    });
+    return jsonResponse({ status: false, message: 'Proxy error: ' + err.message, object: null }, 502);
   }
 }
