@@ -1,0 +1,8 @@
+{
+  "status" : true,
+  "message" : null,
+  "object" : {
+    "token" : "",
+    "piloting" : false
+  }
+}

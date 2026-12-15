@@ -1,0 +1,8 @@
+{
+  "SAKTI_API_URL": "https://fusesakti.kemenkeu.go.id/sakti/backend",
+  "MICRO_DOC_URL": "https://micro-doc-sakti.kemenkeu.go.id",
+  "MICRO_JASPER_URL": "https://micro-jasper-sakti.kemenkeu.go.id/sakti/backend",
+  "MICRO_JASPERASYNC_URL": "https://micro-jasper-async-sakti.kemenkeu.go.id",
+  "SAKTI_BLU_API_URL": "https://micro-blu-sakti.kemenkeu.go.id",
+  "SAKTI_MICROFRONTEND_URL": "https://sakti-micro-host.kemenkeu.go.id"
+}
