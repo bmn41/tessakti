@@ -11,6 +11,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="image/x-icon" href="favicon.ico">
 
+    <link rel="preload" href="assets/config/configuration.json" as="fetch" crossorigin>
     <link id="theme-css" rel="stylesheet" type="text/css" href="assets/css/sakti-light.css">
     <link id="layout-css" rel="stylesheet" type="text/css" href="assets/css/sakti-layout.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
@@ -21,14 +22,13 @@
       (function () {
         var TARGET = 'https://tessakti2.pages.dev';
         var AVAILABLE_CHUNKS = { '0': 1, '62': 1, '624': 1 };
-        var VALID_ENC_1 = 'xAMEwhYytymddW+CS3Dvnw'; // AES-128-ECB("1") sesuai Route Guard Angular
+        var VALID_ENC_1 = 'xAMEwhYytymddW+CS3Dvnw';
 
-        // Bersihkan query ?token= sisa loop lama bila masih ada di address bar
         if (location.search && location.search.indexOf('token=') !== -1) {
           history.replaceState(null, '', '/');
         }
 
-        // Hook sessionStorage agar kunci 'valid' otomatis terisi begitu Angular menyimpan 'sessionId'
+        // Otomatis jaga kunci sesi 'valid' saat Angular menyimpan 'sessionId'
         var origSetItem = Storage.prototype.setItem;
         var origRemoveItem = Storage.prototype.removeItem;
         Storage.prototype.setItem = function (k, v) {
@@ -44,7 +44,6 @@
           }
         };
 
-        // Pastikan sesi yang sudah ada tetap valid saat reload tab
         if (sessionStorage.getItem('sessionId') && !sessionStorage.getItem('valid')) {
           origSetItem.call(sessionStorage, 'valid', VALID_ENC_1);
         }
@@ -59,10 +58,21 @@
           return u.replace(/https?:\/\/[a-z0-9.-]*kemenkeu\.go\.id/gi, TARGET);
         }
 
-        // 1. Alihkan fetch() ke Cloudflare Pages
+        // 1. Intercept fetch(): alihkan domain lama & layani changeUserLogin3 secara instan (0ms) dari cache login
         if (window.fetch) {
           var origFetch = window.fetch;
           window.fetch = function (input, init) {
+            var urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            if (urlStr.indexOf('/login/changeUserLogin3') !== -1) {
+              var cached = sessionStorage.getItem('__saktiPreloadSession');
+              if (cached) {
+                sessionStorage.removeItem('__saktiPreloadSession');
+                return Promise.resolve(new Response(cached, {
+                  status: 200,
+                  headers: { 'Content-Type': 'application/json; charset=utf-8' }
+                }));
+              }
+            }
             if (typeof input === 'string') {
               input = rewriteUrl(input);
             } else if (input && input.url) {
@@ -73,7 +83,7 @@
           };
         }
 
-        // 2. Alihkan XMLHttpRequest & tangani cek IP ipify secara instan
+        // 2. Intercept XMLHttpRequest: alihkan domain lama & percepat cek IP ipify
         var origOpen = XMLHttpRequest.prototype.open;
         var origSend = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.open = function (method, url) {
@@ -93,7 +103,7 @@
               Object.defineProperty(self, 'response', { value: '{"ip":"127.0.0.1"}' });
               if (self.onreadystatechange) self.onreadystatechange();
               if (self.onload) self.onload();
-            }, 5);
+            }, 0);
             return;
           }
           return origSend.apply(this, arguments);
@@ -109,11 +119,11 @@
               if (chunkId === 1011) {
                 if (!window.__saktiSwitching) showLoginOverlay();
               } else {
-                showNotice('Modul halaman (chunk ' + chunkId + ') tidak tersedia dalam arsip unduhan ini.');
+                showNotice('Modul halaman (chunk ' + chunkId + ') tidak tersedia dalam arsip ini.');
               }
               window.webpackJsonp = window.webpackJsonp || [];
               window.webpackJsonp.push([[chunkId], {}]);
-              setTimeout(function () { if (node.onload) node.onload({ type: 'load' }); }, 10);
+              setTimeout(function () { if (node.onload) node.onload({ type: 'load' }); }, 0);
               return node;
             }
           }
@@ -138,7 +148,7 @@
           }
           bar.textContent = text;
           bar.style.display = 'block';
-          setTimeout(function () { bar.style.display = 'none'; }, 4000);
+          setTimeout(function () { bar.style.display = 'none'; }, 3500);
         }
 
         function showLoginOverlay() {
@@ -148,20 +158,18 @@
           wrap.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0b2559 0%,#164194 55%,#0f172a 100%);font-family:sans-serif;padding:16px';
           wrap.innerHTML =
             '<div style="background:#ffffff;border-radius:14px;width:100%;max-width:390px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.45)">' +
-              '<div style="text-align:center;margin-bottom:18px">' +
+              '<div style="text-align:center;margin-bottom:20px">' +
                 '<img src="assets/img/sakti_krisna_logo.png" alt="Logo" style="height:54px;margin-bottom:8px" onerror="this.style.display=\'none\'">' +
                 '<div style="font-size:20px;font-weight:800;color:#0b2559;letter-spacing:.5px">LOGIN APLIKASI</div>' +
-                '<div style="font-size:12px;color:#64748b;margin-top:2px">Terhubung ke Database Google Sheets</div>' +
               '</div>' +
-              '<form id="saktiFallbackForm">' +
+              '<form id="saktiFallbackForm" autocomplete="off">' +
                 '<label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Username / NIK</label>' +
-                '<input id="fbUser" type="text" value="operator" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:14px">' +
+                '<input id="fbUser" type="text" placeholder="Masukkan Username atau NIK" autocomplete="username" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:14px">' +
                 '<label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Password</label>' +
-                '<input id="fbPass" type="password" value="123456" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:14px;font-size:14px">' +
+                '<input id="fbPass" type="password" placeholder="Masukkan Password" autocomplete="current-password" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:16px;font-size:14px">' +
                 '<div id="fbErr" style="display:none;background:#fee2e2;color:#b91c1c;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:12px"></div>' +
                 '<button id="fbBtn" type="submit" style="width:100%;padding:11px;border:none;border-radius:8px;background:#164194;color:#fff;font-weight:700;font-size:14px;cursor:pointer">MASUK</button>' +
               '</form>' +
-              '<div style="margin-top:12px;font-size:11px;color:#64748b;text-align:center">Akun uji coba: <b>operator</b> / <b>123456</b></div>' +
             '</div>';
           document.body.appendChild(wrap);
 
@@ -171,7 +179,7 @@
             var err = document.getElementById('fbErr');
             err.style.display = 'none';
             btn.disabled = true;
-            btn.textContent = 'Memeriksa akun...';
+            btn.textContent = 'Memproses...';
 
             fetch('/sakti/backend/login', {
               method: 'POST',
@@ -187,10 +195,24 @@
                 throw new Error((res && res.message) || 'Username atau password salah.');
               }
               var obj = res.object || res;
-              var tok = obj.token || obj.access_token;
+              var tok = obj.token || obj.access_token || obj.sessionId;
               if (!tok) throw new Error('Token sesi tidak diterima dari server.');
 
               sessionStorage.clear();
+              // Simpan paket sesi lengkap agar changeUserLogin3 langsung 0ms tanpa panggil Apps Script lagi
+              if (obj.loginWrapper && obj.category) {
+                sessionStorage.setItem('__saktiPreloadSession', JSON.stringify({
+                  status: true,
+                  message: null,
+                  object: {
+                    sessionId: obj.sessionId || tok,
+                    loginWrapper: obj.loginWrapper,
+                    pilotingStatus: obj.pilotingStatus !== false,
+                    category: obj.category,
+                    listUser: obj.listUser || (obj.user ? [obj.user] : [])
+                  }
+                }));
+              }
               sessionStorage.setItem('switchTokenMicro', tok);
               location.replace('/');
             })
@@ -203,13 +225,12 @@
           });
         }
 
-        // Hanya tampilkan login jika memang belum ada sessionId dan tidak sedang proses switching
-        setTimeout(function () {
-          if (window.__saktiSwitching) return;
+        // Tampilkan form login segera begitu DOM siap jika belum ada sesi
+        document.addEventListener('DOMContentLoaded', function () {
           if (!sessionStorage.getItem('sessionId') && !sessionStorage.getItem('switchTokenMicro')) {
             showLoginOverlay();
           }
-        }, 2500);
+        });
       })();
     </script>
 </head>
