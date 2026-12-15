@@ -4,13 +4,12 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': 'https://tessakti2.pages.dev',
   'Access-Control-Allow-Credentials': 'true',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With'
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, sakti_token_id'
 };
 
 export async function onRequest(context) {
   const { request, params } = context;
 
-  // Tangani CORS preflight langsung di edge Cloudflare
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
@@ -46,7 +45,8 @@ export async function onRequest(context) {
     route,
     query,
     body: bodyData,
-    auth: request.headers.get('Authorization') || ''
+    auth: request.headers.get('Authorization') || '',
+    tokenId: request.headers.get('sakti_token_id') || ''
   };
 
   try {
@@ -82,7 +82,7 @@ export async function onRequest(context) {
       }
     });
   } catch (err) {
-    return new Response(JSON.stringify({ status: false, error: 'Proxy error: ' + err.message }), {
+    return new Response(JSON.stringify({ status: false, message: 'Proxy error: ' + err.message, object: null }), {
       status: 502,
       headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' }
     });
