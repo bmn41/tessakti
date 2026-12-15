@@ -1,8 +1,8 @@
 {
-  "SAKTI_API_URL": "[https://tessakti2.pages.dev/sakti/backend](https://tessakti2.pages.dev/sakti/backend)",
-  "MICRO_DOC_URL": "https://micro-doc-sakti.kemenkeu.go.id",
-  "MICRO_JASPER_URL": "https://micro-jasper-sakti.kemenkeu.go.id/sakti/backend",
-  "MICRO_JASPERASYNC_URL": "https://micro-jasper-async-sakti.kemenkeu.go.id",
-  "SAKTI_BLU_API_URL": "https://micro-blu-sakti.kemenkeu.go.id",
-  "SAKTI_MICROFRONTEND_URL": "https://sakti-micro-host.kemenkeu.go.id"
+  "SAKTI_API_URL": "https://tessakti2.pages.dev/sakti/backend",
+  "MICRO_DOC_URL": "https://tessakti2.pages.dev",
+  "MICRO_JASPER_URL": "https://tessakti2.pages.dev/sakti/backend",
+  "MICRO_JASPERASYNC_URL": "https://tessakti2.pages.dev",
+  "SAKTI_BLU_API_URL": "https://tessakti2.pages.dev",
+  "SAKTI_MICROFRONTEND_URL": "https://tessakti2.pages.dev"
 }
