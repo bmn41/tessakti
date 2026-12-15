@@ -22,12 +22,18 @@
         var TARGET = 'https://tessakti2.pages.dev';
         var AVAILABLE_CHUNKS = { '0': 1, '62': 1, '624': 1 };
 
+        // Tandai sedang memproses aktivasi sesi Angular agar overlay login tidak muncul ganda
+        if (sessionStorage.getItem('switchTokenMicro')) {
+          window.__saktiSwitching = true;
+          setTimeout(function () { window.__saktiSwitching = false; }, 12000);
+        }
+
         function rewriteUrl(u) {
           if (typeof u !== 'string') return u;
           return u.replace(/https?:\/\/[a-z0-9.-]*kemenkeu\.go\.id/gi, TARGET);
         }
 
-        // 1. Alihkan semua fetch() ke domain Cloudflare Pages
+        // 1. Alihkan fetch() ke Cloudflare Pages
         if (window.fetch) {
           var origFetch = window.fetch;
           window.fetch = function (input, init) {
@@ -41,24 +47,42 @@
           };
         }
 
-        // 2. Alihkan semua XMLHttpRequest (Angular HttpClient) ke domain Cloudflare Pages
+        // 2. Alihkan XMLHttpRequest & percepat cek IP ipify
         var origOpen = XMLHttpRequest.prototype.open;
+        var origSend = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.open = function (method, url) {
+          var fixed = rewriteUrl(url);
+          this._isIpCheck = typeof fixed === 'string' && fixed.indexOf('ipify.org') !== -1;
           var args = Array.prototype.slice.call(arguments);
-          args[1] = rewriteUrl(url);
+          args[1] = fixed;
           return origOpen.apply(this, args);
         };
+        XMLHttpRequest.prototype.send = function () {
+          if (this._isIpCheck) {
+            var self = this;
+            setTimeout(function () {
+              Object.defineProperty(self, 'status', { value: 200 });
+              Object.defineProperty(self, 'readyState', { value: 4 });
+              Object.defineProperty(self, 'responseText', { value: '{"ip":"127.0.0.1"}' });
+              Object.defineProperty(self, 'response', { value: '{"ip":"127.0.0.1"}' });
+              if (self.onreadystatechange) self.onreadystatechange();
+              if (self.onload) self.onload();
+            }, 5);
+            return;
+          }
+          return origSend.apply(this, arguments);
+        };
 
-        // 3. Cegah error 404 untuk lazy chunk Angular yang tidak ada di arsip
-        var origAppend = Element.prototype.appendChild;
-        Element.prototype.appendChild = function (node) {
+        // 3. Cegah error 404 untuk lazy chunk yang tidak tersedia di arsip
+        var origAppend = Element.prototype.append;
+        Element.prototype.append = function (node) {
           if (node && node.tagName === 'SCRIPT' && node.src) {
             var m = node.src.match(/\/(\d+)\.[a-f0-9]+\.js$/i);
             if (m && !AVAILABLE_CHUNKS[m[1]]) {
               var chunkId = Number(m[1]);
-              if (chunkId === 1011 || location.pathname.indexOf('/auth') === 0) {
+              if ((chunkId === 1011 || location.pathname.indexOf('/auth') === 0) && !window.__saktiSwitching) {
                 showLoginOverlay();
-              } else {
+              } else if (chunkId !== 1011) {
                 showNotice('Modul halaman (chunk ' + chunkId + ') tidak tersedia dalam arsip unduhan ini.');
               }
               window.webpackJsonp = window.webpackJsonp || [];
@@ -74,7 +98,7 @@
           var msg = e && e.reason && (e.reason.message || String(e.reason));
           if (msg && msg.indexOf('Loading chunk') !== -1) {
             e.preventDefault();
-            if (msg.indexOf('1011') !== -1) showLoginOverlay();
+            if (msg.indexOf('1011') !== -1 && !window.__saktiSwitching) showLoginOverlay();
           }
         });
 
@@ -92,7 +116,7 @@
         }
 
         function showLoginOverlay() {
-          if (document.getElementById('sakti-fallback-login')) return;
+          if (window.__saktiSwitching || document.getElementById('sakti-fallback-login')) return;
           var wrap = document.createElement('div');
           wrap.id = 'sakti-fallback-login';
           wrap.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0b2559 0%,#164194 55%,#0f172a 100%);font-family:sans-serif;padding:16px';
@@ -137,15 +161,13 @@
                 throw new Error((res && res.message) || 'Username atau password salah.');
               }
               var obj = res.object || res;
-              var tok = obj.token || obj.access_token || 'sakti-session';
-              sessionStorage.setItem('sessionId', tok);
-              sessionStorage.setItem('token', tok);
-              sessionStorage.setItem('access_token', tok);
-              sessionStorage.setItem('currentUser', JSON.stringify(obj.user || obj));
-              localStorage.setItem('token', tok);
-              localStorage.setItem('access_token', tok);
-              localStorage.setItem('currentUser', JSON.stringify(obj.user || obj));
-              location.href = '/';
+              var tok = obj.token || obj.access_token;
+              if (!tok) throw new Error('Token sesi tidak diterima dari server.');
+
+              // Kunci utama agar Route Guard Angular meloloskan ke Dashboard & memanggil changeUserLogin3
+              sessionStorage.clear();
+              sessionStorage.setItem('switchTokenMicro', tok);
+              location.replace('/');
             })
             .catch(function (e) {
               err.textContent = e.message || 'Gagal terhubung ke server.';
@@ -156,13 +178,13 @@
           });
         }
 
-        // Jika layar masih kosong setelah 2.5 detik (misalnya tertahan di /auth), tampilkan form login
         setTimeout(function () {
+          if (window.__saktiSwitching) return;
           var root = document.querySelector('app-root');
           if (!root || root.innerText.trim() === '' || location.pathname.indexOf('/auth') === 0) {
             showLoginOverlay();
           }
-        }, 2500);
+        }, 3000);
       })();
     </script>
 </head>
