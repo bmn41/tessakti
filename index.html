@@ -21,11 +21,37 @@
       (function () {
         var TARGET = 'https://tessakti2.pages.dev';
         var AVAILABLE_CHUNKS = { '0': 1, '62': 1, '624': 1 };
+        var VALID_ENC_1 = 'xAMEwhYytymddW+CS3Dvnw'; // AES-128-ECB("1") sesuai Route Guard Angular
 
-        // Tandai sedang memproses aktivasi sesi Angular agar overlay login tidak muncul ganda
+        // Bersihkan query ?token= sisa loop lama bila masih ada di address bar
+        if (location.search && location.search.indexOf('token=') !== -1) {
+          history.replaceState(null, '', '/');
+        }
+
+        // Hook sessionStorage agar kunci 'valid' otomatis terisi begitu Angular menyimpan 'sessionId'
+        var origSetItem = Storage.prototype.setItem;
+        var origRemoveItem = Storage.prototype.removeItem;
+        Storage.prototype.setItem = function (k, v) {
+          origSetItem.call(this, k, v);
+          if (this === sessionStorage && k === 'sessionId' && v) {
+            origSetItem.call(sessionStorage, 'valid', VALID_ENC_1);
+          }
+        };
+        Storage.prototype.removeItem = function (k) {
+          origRemoveItem.call(this, k);
+          if (this === sessionStorage && k === 'sessionId') {
+            origRemoveItem.call(sessionStorage, 'valid');
+          }
+        };
+
+        // Pastikan sesi yang sudah ada tetap valid saat reload tab
+        if (sessionStorage.getItem('sessionId') && !sessionStorage.getItem('valid')) {
+          origSetItem.call(sessionStorage, 'valid', VALID_ENC_1);
+        }
+
         if (sessionStorage.getItem('switchTokenMicro')) {
           window.__saktiSwitching = true;
-          setTimeout(function () { window.__saktiSwitching = false; }, 12000);
+          setTimeout(function () { window.__saktiSwitching = false; }, 10000);
         }
 
         function rewriteUrl(u) {
@@ -47,7 +73,7 @@
           };
         }
 
-        // 2. Alihkan XMLHttpRequest & percepat cek IP ipify
+        // 2. Alihkan XMLHttpRequest & tangani cek IP ipify secara instan
         var origOpen = XMLHttpRequest.prototype.open;
         var origSend = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.open = function (method, url) {
@@ -73,16 +99,16 @@
           return origSend.apply(this, arguments);
         };
 
-        // 3. Cegah error 404 untuk lazy chunk yang tidak tersedia di arsip
-        var origAppend = Element.prototype.append;
-        Element.prototype.append = function (node) {
+        // 3. Cegah 404 untuk lazy chunk yang tidak tersedia di arsip
+        var origAppendChild = Node.prototype.appendChild;
+        Node.prototype.appendChild = function (node) {
           if (node && node.tagName === 'SCRIPT' && node.src) {
             var m = node.src.match(/\/(\d+)\.[a-f0-9]+\.js$/i);
             if (m && !AVAILABLE_CHUNKS[m[1]]) {
               var chunkId = Number(m[1]);
-              if ((chunkId === 1011 || location.pathname.indexOf('/auth') === 0) && !window.__saktiSwitching) {
-                showLoginOverlay();
-              } else if (chunkId !== 1011) {
+              if (chunkId === 1011) {
+                if (!window.__saktiSwitching) showLoginOverlay();
+              } else {
                 showNotice('Modul halaman (chunk ' + chunkId + ') tidak tersedia dalam arsip unduhan ini.');
               }
               window.webpackJsonp = window.webpackJsonp || [];
@@ -91,7 +117,7 @@
               return node;
             }
           }
-          return origAppend.call(this, node);
+          return origAppendChild.call(this, node);
         };
 
         window.addEventListener('unhandledrejection', function (e) {
@@ -112,7 +138,7 @@
           }
           bar.textContent = text;
           bar.style.display = 'block';
-          setTimeout(function () { bar.style.display = 'none'; }, 4500);
+          setTimeout(function () { bar.style.display = 'none'; }, 4000);
         }
 
         function showLoginOverlay() {
@@ -164,7 +190,6 @@
               var tok = obj.token || obj.access_token;
               if (!tok) throw new Error('Token sesi tidak diterima dari server.');
 
-              // Kunci utama agar Route Guard Angular meloloskan ke Dashboard & memanggil changeUserLogin3
               sessionStorage.clear();
               sessionStorage.setItem('switchTokenMicro', tok);
               location.replace('/');
@@ -178,13 +203,13 @@
           });
         }
 
+        // Hanya tampilkan login jika memang belum ada sessionId dan tidak sedang proses switching
         setTimeout(function () {
           if (window.__saktiSwitching) return;
-          var root = document.querySelector('app-root');
-          if (!root || root.innerText.trim() === '' || location.pathname.indexOf('/auth') === 0) {
+          if (!sessionStorage.getItem('sessionId') && !sessionStorage.getItem('switchTokenMicro')) {
             showLoginOverlay();
           }
-        }, 3000);
+        }, 2500);
       })();
     </script>
 </head>
