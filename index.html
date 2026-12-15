@@ -20,21 +20,35 @@
 
     <script>
       (function () {
-        var TARGET = 'https://tessakti2.pages.dev';
+        var ORIGIN = window.location.origin;
         var VALID_ENC_1 = 'xAMEwhYytymddW+CS3Dvnw';
 
         if (location.search && location.search.indexOf('token=') !== -1) {
           history.replaceState(null, '', '/');
         }
 
+        // Lindungi __saktiPreloadSession & __saktiUserProfile saat Angular memanggil sessionStorage.clear()
+        var origClear = Storage.prototype.clear;
         var origSetItem = Storage.prototype.setItem;
         var origRemoveItem = Storage.prototype.removeItem;
+
+        Storage.prototype.clear = function () {
+          var savedPreload = this === sessionStorage ? sessionStorage.getItem('__saktiPreloadSession') : null;
+          var savedProfile = this === sessionStorage ? sessionStorage.getItem('__saktiUserProfile') : null;
+          origClear.call(this);
+          if (this === sessionStorage) {
+            if (savedPreload) origSetItem.call(sessionStorage, '__saktiPreloadSession', savedPreload);
+            if (savedProfile) origSetItem.call(sessionStorage, '__saktiUserProfile', savedProfile);
+          }
+        };
+
         Storage.prototype.setItem = function (k, v) {
           origSetItem.call(this, k, v);
           if (this === sessionStorage && k === 'sessionId' && v) {
             origSetItem.call(sessionStorage, 'valid', VALID_ENC_1);
           }
         };
+
         Storage.prototype.removeItem = function (k) {
           origRemoveItem.call(this, k);
           if (this === sessionStorage && k === 'sessionId') {
@@ -53,14 +67,16 @@
 
         function rewriteUrl(u) {
           if (typeof u !== 'string') return u;
-          return u.replace(/https?:\/\/[a-z0-9.-]*kemenkeu\.go\.id/gi, TARGET);
+          return u
+            .replace(/https?:\/\/[a-z0-9.-]*kemenkeu\.go\.id/gi, ORIGIN)
+            .replace(/https?:\/\/tessakti2\.pages\.dev/gi, ORIGIN);
         }
 
         if (window.fetch) {
           var origFetch = window.fetch;
           window.fetch = function (input, init) {
             var urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-            if (urlStr.indexOf('/login/changeUserLogin3') !== -1) {
+            if (urlStr.toLowerCase().indexOf('/login/changeuserlogin3') !== -1) {
               var cached = sessionStorage.getItem('__saktiPreloadSession');
               if (cached) {
                 sessionStorage.removeItem('__saktiPreloadSession');
@@ -111,14 +127,15 @@
           wrap.id = 'sakti-fallback-login';
           wrap.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0b2559 0%,#164194 55%,#0f172a 100%);font-family:sans-serif;padding:16px';
           wrap.innerHTML =
-            '<div style="background:#ffffff;border-radius:14px;width:100%;max-width:390px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.45)">' +
+            '<div style="background:#ffffff;border-radius:14px;width:100%;max-width:400px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.45)">' +
               '<div style="text-align:center;margin-bottom:20px">' +
                 '<img src="assets/img/sakti_krisna_logo.png" alt="Logo" style="height:54px;margin-bottom:8px" onerror="this.style.display=\'none\'">' +
-                '<div style="font-size:20px;font-weight:800;color:#0b2559;letter-spacing:.5px">LOGIN APLIKASI</div>' +
+                '<div style="font-size:20px;font-weight:800;color:#0b2559;letter-spacing:.5px">LOGIN APLIKASI SAKTI</div>' +
+                '<div style="font-size:12px;color:#64748b;margin-top:2px">Sistem Aplikasi Keuangan Tingkat Instansi</div>' +
               '</div>' +
               '<form id="saktiFallbackForm" autocomplete="off">' +
                 '<label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Username / NIK</label>' +
-                '<input id="fbUser" type="text" placeholder="Masukkan Username atau NIK" autocomplete="username" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:14px">' +
+                '<input id="fbUser" type="text" placeholder="Contoh: admin atau operator" autocomplete="username" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:14px">' +
                 '<label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Password</label>' +
                 '<input id="fbPass" type="password" placeholder="Masukkan Password" autocomplete="current-password" required style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;margin-bottom:16px;font-size:14px">' +
                 '<div id="fbErr" style="display:none;background:#fee2e2;color:#b91c1c;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:12px"></div>' +
@@ -152,9 +169,12 @@
               var tok = obj.token || obj.access_token || obj.sessionId;
               if (!tok) throw new Error('Token sesi tidak diterima dari server.');
 
-              sessionStorage.clear();
+              origClear.call(sessionStorage);
+              if (obj.user) {
+                origSetItem.call(sessionStorage, '__saktiUserProfile', JSON.stringify(obj.user));
+              }
               if (obj.loginWrapper && obj.category) {
-                sessionStorage.setItem('__saktiPreloadSession', JSON.stringify({
+                origSetItem.call(sessionStorage, '__saktiPreloadSession', JSON.stringify({
                   status: true,
                   message: null,
                   object: {
@@ -166,7 +186,7 @@
                   }
                 }));
               }
-              sessionStorage.setItem('switchTokenMicro', tok);
+              origSetItem.call(sessionStorage, 'switchTokenMicro', tok);
               location.replace('/');
             })
             .catch(function (e) {
