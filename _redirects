@@ -1,0 +1,2 @@
+/sakti/backend/*  /sakti/backend/:splat  200
+/*                /index.html            200
