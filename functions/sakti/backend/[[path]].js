@@ -1,24 +1,27 @@
 const GAS_URL = 'https://script.google.com/macros/s/AKfycby1E8gHOtiNL6VZWmN4GUiZG_rX9Eail7KeswbmgsFIIVrwb8izbxvJwJo8g8kaqVC2/exec';
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': 'https://tessakti2.pages.dev',
-  'Access-Control-Allow-Credentials': 'true',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, sakti_token_id'
-};
+function buildCorsHeaders(request) {
+  const origin = request.headers.get('Origin') || 'https://tessakti2.pages.dev';
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With, sakti_token_id'
+  };
+}
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(request, data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
-      ...CORS_HEADERS,
+      ...buildCorsHeaders(request),
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store'
     }
   });
 }
 
-// Endpoint yang wajib diteruskan ke Database Google Apps Script (Spreadsheet)
+// Endpoint yang diteruskan ke Google Apps Script (Spreadsheet)
 function needsGasBackend(r) {
   return (
     r === 'login' ||
@@ -28,11 +31,12 @@ function needsGasBackend(r) {
     r === 'login/changeuserlogin3' ||
     r === 'login/changeuserlogin2' ||
     r === 'acl-management/getuser' ||
-    r.startsWith('transaksi/')
+    r.startsWith('transaksi/') ||
+    r.startsWith('dashboard/')
   );
 }
 
-// Respon cepat (<15ms) di Cloudflare Edge untuk referensi & endpoint tiap modul SAKTI
+// Respon cepat (<15ms) di Cloudflare Edge dengan struktur objek yang diharapkan Angular SAKTI
 function fastEdgeResponse(r, query, body) {
   if (r === 'login/checksatkerpilotingmicro') {
     return { status: true, message: null, object: { token: '', piloting: false } };
@@ -43,6 +47,37 @@ function fastEdgeResponse(r, query, body) {
   if (r === 'adm/master-referensi/isloginnikimplemented') {
     return { status: true, message: null, object: false };
   }
+  if (r === 'adm/master-referensi/checkimplementasirenja') {
+    return { status: true, message: null, object: true };
+  }
+  if (r === 'adm/master-referensi/getserverdate') {
+    return { status: true, message: null, object: new Date().toISOString() };
+  }
+  if (r === 'adm/tahun-anggaran/getall') {
+    return { status: true, message: null, object: [{ id: '2026', tahun: '2026', aktif: true }] };
+  }
+
+  // Wajib object.status = 0 agar ip.canActivateChild (checkDeploymentInfo) tidak crash
+  if (r.includes('deploymentinfo')) {
+    return {
+      status: true,
+      message: null,
+      object: { status: 0, toTimestamp: '', deploymentTema: '' }
+    };
+  }
+
+  // Wajib mengembalikan objek valid untuk statusHistService & stsHistService setelah login
+  if (r.includes('statushist') || r.includes('stshist') || r.includes('status-hist')) {
+    return {
+      status: true,
+      message: null,
+      belanjaDatasList: [
+        { id: 'D00', deskripsi: 'DIPA Awal', revisi: 0, kode: 'D00' }
+      ],
+      object: { id: 'D00', deskripsi: 'DIPA Awal', revisi: 0, kode: 'D00' }
+    };
+  }
+
   if (r === 'adm/master-referensi/get') {
     const id = String((query && query.id) || (body && body.id) || '').toUpperCase();
     if (id === 'INTERVAL_NOTIFIKASI') {
@@ -52,24 +87,17 @@ function fastEdgeResponse(r, query, body) {
         object: { id: 'INTERVAL_NOTIFIKASI', deskripsi: 'Interval Notifikasi', nilai: '30', kodeGroup: 'INTERVAL_NOTIFIKASI' }
       };
     }
-    return { status: true, message: null, object: null };
-  }
-  if (r === 'adm/tahun-anggaran/getall') {
-    return { status: true, message: null, object: [{ id: '2026', tahun: '2026', aktif: true }] };
-  }
-  if (r === 'adm/master-referensi/getserverdate') {
-    return { status: true, message: null, object: new Date().toISOString() };
-  }
-  if (r === 'adm/master-referensi/checkimplementasirenja') {
-    return { status: true, message: null, object: true };
+    return {
+      status: true,
+      message: null,
+      object: { id: id || 'REF', deskripsi: 'Referensi', nilai: '0', kodeGroup: id || 'REF' }
+    };
   }
 
-  // Endpoint tabel/paginasi standar seluruh modul SAKTI
   if (r.includes('paginated') || r.includes('paging') || r.includes('findpage')) {
     return { status: true, message: null, object: { content: [], totalElements: 0, totalPages: 0 } };
   }
 
-  // Endpoint daftar / referensi / monitoring di semua modul SAKTI
   if (
     r.includes('find') ||
     r.includes('getlist') ||
@@ -77,6 +105,7 @@ function fastEdgeResponse(r, query, body) {
     r.includes('todolist') ||
     r.includes('referensi') ||
     r.includes('monitoring') ||
+    r.startsWith('adm/') ||
     r.startsWith('anggaran/') ||
     r.startsWith('komitmen/') ||
     r.startsWith('pembayaran/') ||
@@ -92,14 +121,14 @@ function fastEdgeResponse(r, query, body) {
     return { status: true, message: null, object: [] };
   }
 
-  return { status: true, message: null, object: null };
+  return { status: true, message: null, object: {} };
 }
 
 export async function onRequest(context) {
   const { request, params } = context;
 
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
+    return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
   }
 
   const url = new URL(request.url);
@@ -130,7 +159,7 @@ export async function onRequest(context) {
   }
 
   if (!needsGasBackend(normalized)) {
-    return jsonResponse(fastEdgeResponse(normalized, query, bodyData), 200);
+    return jsonResponse(request, fastEdgeResponse(normalized, query, bodyData), 200);
   }
 
   const payload = {
@@ -169,12 +198,12 @@ export async function onRequest(context) {
     return new Response(outBody, {
       status: outStatus,
       headers: {
-        ...CORS_HEADERS,
+        ...buildCorsHeaders(request),
         'Content-Type': outContentType,
         'Cache-Control': 'no-store'
       }
     });
   } catch (err) {
-    return jsonResponse({ status: false, message: 'Proxy error: ' + err.message, object: null }, 502);
+    return jsonResponse(request, { status: false, message: 'Proxy error: ' + err.message, object: null }, 502);
   }
 }
